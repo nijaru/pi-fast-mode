@@ -617,6 +617,7 @@ export function statusText(
 
 /** Plain request policy only: registered streams never retain extension contexts. */
 interface FastModeSession {
+	id: string;
 	state: RuntimeState;
 	policy: FastModePolicy;
 }
@@ -627,6 +628,12 @@ interface FastModeOverlay {
 }
 
 const COMPACTION_STREAM_OBSERVER = Symbol.for("@nijaru/pi-provider-compaction/stream-observer");
+const FAST_OVERLAYS = Symbol.for("@nijaru/pi-fast-mode/overlays-v1");
+const shared = globalThis as typeof globalThis & {
+	[FAST_OVERLAYS]?: WeakMap<Function, (session: FastModeSession) => FastModeOverlay>;
+};
+// Registry facades and extension module instances can share one provider slot.
+const sharedOverlays = shared[FAST_OVERLAYS] ??= new WeakMap();
 
 interface CompactionStreamObserver {
 	delegate: unknown;
@@ -634,12 +641,12 @@ interface CompactionStreamObserver {
 }
 
 /** One trusted first-party observer, not an arbitrary middleware chain. */
-function compactionObserver(stream: unknown, delegate: unknown): CompactionStreamObserver | undefined {
+function compactionObserver(stream: unknown): CompactionStreamObserver | undefined {
 	if (typeof stream !== "function") return undefined;
 	const descriptor = Object.getOwnPropertyDescriptor(stream, COMPACTION_STREAM_OBSERVER);
 	if (descriptor?.enumerable !== false) return undefined;
 	const marker: unknown = descriptor.value;
-	if (!isRecord(marker) || marker.delegate !== delegate || typeof marker.release !== "function") return undefined;
+	if (!isRecord(marker) || typeof marker.delegate !== "function" || typeof marker.release !== "function") return undefined;
 	return marker as unknown as CompactionStreamObserver;
 }
 
@@ -655,10 +662,11 @@ function installFastModeOverlay(
 	spec: ApiTierSpec,
 ): FastModeOverlay {
 	const original = registry.getRegisteredProviderConfig(spec.provider);
+	const sessions = new Set<FastModeSession>();
 	const inDispatchPath = () => {
 		const current = registry.getRegisteredProviderConfig(spec.provider);
 		return !registry.getRegisteredNativeProvider(spec.provider) && current?.api === spec.api &&
-			(current.streamSimple === streamSimple || compactionObserver(current.streamSimple, streamSimple) !== undefined);
+			(current.streamSimple === streamSimple || compactionObserver(current.streamSimple)?.delegate === streamSimple);
 	};
 	const streamSimple = (model: Model<Api>, context: TranscriptContext, options?: SimpleStreamOptions) => {
 		if (spec.provider === "openai" && !isOpenAISubscriptionRequest(model, options)) {
@@ -674,7 +682,9 @@ function installFastModeOverlay(
 		// Use the dispatched URL after Pi's auth and endpoint resolution. A custom
 		// Codex endpoint keeps stock transport/options, but gets no Fast overlay.
 		const eligibleEndpoint = spec.provider !== CODEX_PROVIDER || isStockCodexEndpoint(model.baseUrl);
-		const resolution = eligibleEndpoint && inDispatchPath() ? resolveFastMode(model, session.state, SPECS, session.policy) : undefined;
+		const owners = options?.sessionId === undefined ? [] : [...sessions].filter(owner => owner.id === options.sessionId);
+		const owner = owners.length === 1 ? owners[0] : undefined;
+		const resolution = owner && eligibleEndpoint && inDispatchPath() ? resolveFastMode(model, owner.state, SPECS, owner.policy) : undefined;
 		const fullOptions = buildFullOpenAIOptions(model, options, resolution?.tier);
 		let reportedTier: string | undefined;
 		// Public Responses reports the processing tier. Legacy Codex can report
@@ -693,23 +703,28 @@ function installFastModeOverlay(
 		) : stream;
 	};
 	registry.registerProvider(spec.provider, { api: spec.api, streamSimple });
-	return {
-		inDispatchPath,
-		release() {
-			const current = registry.getRegisteredProviderConfig(spec.provider);
-			// The observer restores its exact delegate while preserving later config.
-			// Recheck afterward: neither release may remove another owner's slot.
-			compactionObserver(current?.streamSimple, streamSimple)?.release();
-			if (!inDispatchPath() || registry.getRegisteredProviderConfig(spec.provider)?.streamSimple !== streamSimple) return;
-			const restored = { ...registry.getRegisteredProviderConfig(spec.provider) };
-			delete restored.streamSimple;
-			if (original?.api === undefined) delete restored.api;
-			else restored.api = original.api;
-			// Undefined fields do not remove a legacy registration's values.
-			registry.unregisterProvider(spec.provider);
-			if (Object.keys(restored).length) registry.registerProvider(spec.provider, restored);
-		},
+	const acquire = (owner: FastModeSession): FastModeOverlay => {
+		sessions.add(owner);
+		return { inDispatchPath, release: () => release(owner) };
 	};
+	function release(owner: FastModeSession): void {
+		if (!sessions.delete(owner) || sessions.size) return;
+		const current = registry.getRegisteredProviderConfig(spec.provider);
+		// The observer restores its exact delegate while preserving later config.
+		// Recheck afterward: neither release may remove another owner's slot.
+		const observer = compactionObserver(current?.streamSimple);
+		if (observer?.delegate === streamSimple) observer.release();
+		if (!inDispatchPath() || registry.getRegisteredProviderConfig(spec.provider)?.streamSimple !== streamSimple) return;
+		const restored = { ...registry.getRegisteredProviderConfig(spec.provider) };
+		delete restored.streamSimple;
+		if (original?.api === undefined) delete restored.api;
+		else restored.api = original.api;
+		// Undefined fields do not remove a legacy registration's values.
+		registry.unregisterProvider(spec.provider);
+		if (Object.keys(restored).length) registry.registerProvider(spec.provider, restored);
+	}
+	sharedOverlays.set(streamSimple, acquire);
+	return acquire(session);
 }
 
 export default function piFastMode(pi: ExtensionAPI): void {
@@ -744,7 +759,7 @@ export default function piFastMode(pi: ExtensionAPI): void {
 				if (disposedId === undefined || disposedId === sessionId) cleanup();
 			});
 		}
-		session ??= { state, policy };
+		session ??= { id, state, policy };
 		Object.assign(session, { state, policy });
 		// Keep the stock overlay as a no-op while off so compaction can observe
 		// ordinary Codex requests without losing its delegate on /fast toggles.
@@ -753,11 +768,13 @@ export default function piFastMode(pi: ExtensionAPI): void {
 			// Keep displaced handles: a temporary wrapper may restore our exact
 			// stream, which must remain recoverable and releasable on disposal.
 			const legacy = registry.getRegisteredProviderConfig(spec.provider);
-			if (registry.getRegisteredNativeProvider(spec.provider) || legacy?.streamSimple ||
-				legacy?.refreshModels || legacy?.oauth?.modifyModels ||
-				(legacy?.api !== undefined && legacy.api !== spec.api)) continue;
-			// Eligibility follows each dispatched model, not the UI selection.
-			overlays.set(spec.provider, installFastModeOverlay(registry, session, spec));
+			if (registry.getRegisteredNativeProvider(spec.provider) || (legacy?.api !== undefined && legacy.api !== spec.api)) continue;
+			const delegate = compactionObserver(legacy?.streamSimple)?.delegate ?? legacy?.streamSimple;
+			const acquire = typeof delegate === "function" ? sharedOverlays.get(delegate) : undefined;
+			if (!acquire && (legacy?.streamSimple || legacy?.refreshModels || legacy?.oauth?.modifyModels)) continue;
+			overlays.get(spec.provider)?.release();
+			// Eligibility follows the dispatched session and model, not the UI selection.
+			overlays.set(spec.provider, acquire ? acquire(session) : installFastModeOverlay(registry, session, spec));
 		}
 	}
 

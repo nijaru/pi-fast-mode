@@ -21,6 +21,7 @@ const model: Model<"openai-codex-responses"> = {
 };
 const context = { messages: [{ role: "user" as const, content: "hello", timestamp: 0 }] };
 const cleanups: Array<() => void> = [];
+const fixtureSessionIds = new WeakMap<ModelRuntime, string>();
 afterEach(() => { for (const cleanup of cleanups.splice(0).reverse()) cleanup(); });
 
 function response(text: string) {
@@ -41,6 +42,7 @@ function response(text: string) {
 async function fixture(
 	factories: ExtensionFactory[], config: boolean | ConfigFile = false,
 	setup?: (runtime: ModelRuntime) => void, selectedModel: Model<"openai-codex-responses" | "openai-responses"> = model,
+	sharedRuntime?: ModelRuntime,
 ) {
 	const cwd = mkdtempSync(join(tmpdir(), "pi-fast-ownership-"));
 	cleanups.push(() => rmSync(cwd, { recursive: true, force: true }));
@@ -54,7 +56,7 @@ async function fixture(
 	await credentials.modify(selectedModel.provider, async () => ({
 		type: "oauth", access: token, refresh: "test", expires: Date.now() + 3_600_000,
 	}));
-	const runtime = await ModelRuntime.create({ credentials, modelsPath: null, refreshOnCreate: false });
+	const runtime = sharedRuntime ?? await ModelRuntime.create({ credentials, modelsPath: null, refreshOnCreate: false });
 	setup?.(runtime);
 	const settingsManager = SettingsManager.inMemory({ cacheWarming: "off", transport: "sse" }, { projectTrusted: true });
 	const loader = new DefaultResourceLoader({
@@ -78,6 +80,7 @@ async function fixture(
 		} as ExtensionUIContext,
 		onError: error => { errors.push(error); },
 	});
+	fixtureSessionIds.set(runtime, session.sessionId);
 	return { session, runtime, credentials, registry: new ModelRegistry(runtime), statuses, notices, errors };
 }
 
@@ -139,7 +142,7 @@ async function stockRequest(runtime: ModelRuntime, full = false, requestModel: M
 		})}\n\n`, { headers: { "content-type": "text/event-stream" } });
 	}) as unknown as typeof globalThis.fetch;
 	const options = {
-		fetch, transport: "sse" as const,
+		fetch, transport: "sse" as const, sessionId: fixtureSessionIds.get(runtime),
 		...(full ? { reasoningEffort: "high" as const } : { reasoning: "high" as const }),
 		onPayload(payload: unknown) { body = payload as Record<string, unknown>; },
 		...overrides,
@@ -152,6 +155,28 @@ async function stockRequest(runtime: ModelRuntime, full = false, requestModel: M
 }
 
 describe("ModelRuntime provider ownership", () => {
+	test.each([false, true])("shared runtime isolates session policy and releases only the final lease (first disposed=%s)", async disposeFirst => {
+		const a = await fixture([piFastMode], true);
+		const stream = a.registry.getRegisteredProviderConfig(model.provider)?.streamSimple;
+		const b = await fixture([piFastMode], false, undefined, model, a.runtime);
+		expect(stream).toBeDefined();
+		expect(b.registry.getRegisteredProviderConfig(model.provider)?.streamSimple).toBe(stream);
+		const request = (sessionId?: string) => stockRequest(a.runtime, false, model, { sessionId });
+		const priority = async (sessionId?: string) => (await request(sessionId)).body?.service_tier;
+		expect(await priority(a.session.sessionId)).toBe("priority");
+		expect(await priority(b.session.sessionId)).toBeUndefined();
+		expect(await priority()).toBeUndefined();
+		await b.session.prompt("/fast on");
+		expect(await priority(b.session.sessionId)).toBe("priority");
+		const [disposed, remaining] = disposeFirst ? [a, b] : [b, a];
+		disposed.session.dispose();
+		expect(await priority(disposed.session.sessionId)).toBeUndefined();
+		expect(await priority(remaining.session.sessionId)).toBe("priority");
+		remaining.session.dispose();
+		expect(a.registry.getRegisteredProviderConfig(model.provider)).toBeUndefined();
+		expect([...a.errors, ...b.errors]).toEqual([]);
+	});
+
 	test.each(["existing", "before", "after"])("preserves a native owner (%s registration), even while /fast is off", async order => {
 		const native = nativeProvider();
 		const register: ExtensionFactory = pi => { pi.registerProvider(native.owner); };
@@ -317,7 +342,7 @@ describe("ModelRuntime provider ownership", () => {
 			await f.credentials.modify("openai", async () => ({ type: "api_key", key: "sk-test" }));
 		}
 		for (const full of [false, true]) {
-			for (const overrides of [{}, { maxTokens: 32_000 }]) {
+			for (const overrides of [{ sessionId: "comparison" }, { sessionId: "comparison", maxTokens: 32_000 }]) {
 				const baseline = await stockRequest(stock.runtime, full, openai, overrides);
 				const actual = await stockRequest(overlaid.runtime, full, openai, overrides);
 				if (!full) {

@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { cleanupSessionResources, createAssistantMessageEventStream, fauxAssistantMessage, InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { ModelRegistry, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import piFastMode, {
@@ -32,7 +32,17 @@ const codexModel = (id: string) => ({
 });
 
 const harnessSessions = new Set<string>();
+let originalAgentDir: string | undefined;
+let testAgentDir: string;
+beforeEach(() => {
+	originalAgentDir = process.env.PI_CODING_AGENT_DIR;
+	testAgentDir = mkdtempSync(join(tmpdir(), "pi-fast-agent-"));
+	process.env.PI_CODING_AGENT_DIR = testAgentDir;
+});
 afterEach(() => {
+	if (originalAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+	else process.env.PI_CODING_AGENT_DIR = originalAgentDir;
+	rmSync(testAgentDir, { recursive: true, force: true });
 	for (const id of harnessSessions) cleanupSessionResources(id);
 	harnessSessions.clear();
 });
@@ -604,6 +614,7 @@ async function captureCodexRequestBody(
 		systemPrompt: "test",
 		messages: [{ role: "user", content: "hello", timestamp: 0 }],
 	}, {
+		sessionId: ctx.sessionManager.getSessionId(),
 		transport: "sse",
 		reasoning: "minimal",
 		fetch: (async () => new Response(JSON.stringify({ error: { message: "captured" } }), {
