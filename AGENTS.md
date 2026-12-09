@@ -1,6 +1,6 @@
 # pi-fast-mode
 
-Toggle ChatGPT subscription fast mode (`service_tier: "priority"`) in Pi through `openai` and legacy `openai-codex` logins. Displayed costs estimate subscription usage, not API charges or remaining quota.
+Provider service tiers in Pi, with verified ChatGPT subscription Fast pricing (`service_tier: "priority"`) through `openai` and legacy `openai-codex` logins, plus payload tiers for Anthropic/Google. Displayed subscription costs estimate usage, not API charges or remaining quota. This extension is the sole owner of service tiers in an installation — do not run pi-service-tier alongside it.
 
 ## Stack
 
@@ -18,8 +18,10 @@ No build step — pi loads the extension directly.
 
 - API-key requests must retain stock handling, without subscription tiers or usage multipliers. On `openai`, proxy endpoints and conflicting authorization headers are also excluded.
 - Pi's legacy provider composer routes both `stream()` and `streamSimple()` through the registered `streamSimple` overlay. Never overwrite an API-specific `reasoningEffort` when only the provider-neutral `reasoning` option is absent.
-- Project configuration and the `/fast` write destination are gated on `ctx.isProjectTrusted()`; an untrusted project must not steer tier eligibility.
-- Pricing is fail-closed: request the priority tier and apply a multiplier only when the model has an established rate — a verified `OFFICIAL_FAST_MULTIPLIER` entry or an explicit configured `multipliers` entry. Never guess a rate for an unknown model.
+- Project configuration (read and `/tier global` write) is gated on `ctx.isProjectTrusted()`; an untrusted project must not steer tier eligibility.
+- Pricing is fail-closed: request the subscription priority tier and apply a multiplier only when the model has an established rate — a verified `OFFICIAL_FAST_MULTIPLIER` entry or an explicit configured `multipliers` entry. Never guess a rate for an unknown model. Payload-provider tiers (Anthropic/Google) are never repriced.
+- Each spec has exactly one write strategy (`native` overlay or `payload` rewrite); `before_provider_request` strips the tier field on explicit `off`. Never add a second writer for a spec'd provider.
+- `/fast` and `/tier` (session forms) write only session entries, never config. Global defaults change only via `/tier global` or hand edits.
 - The global config path uses `getAgentDir()` so `PI_CODING_AGENT_DIR` is honored.
 
 ## Integration discipline
@@ -29,6 +31,10 @@ Merge only a coherent, independently usable slice: it must be complete as a user
 ## Key Files
 
 ```
-extensions/index.ts   # extension: api-tier spec, config, commands, pricing correction
-tests/                 # deterministic config, tier-resolution, and pricing tests
+extensions/specs.ts    # provider table: tiers, strategies, subscription rate card
+extensions/core.ts     # pure layering, eligibility, payload application, session state
+extensions/config.ts   # config IO, trusted resolution, legacy migration, global writes
+extensions/overlay.ts  # native stream overlay, option shaping, terminal-event pricing
+extensions/index.ts    # commands (/fast, /tier), --service-tier flag, status, payload hook
+tests/                 # deterministic core/config/pricing, extension, and ownership tests
 ```

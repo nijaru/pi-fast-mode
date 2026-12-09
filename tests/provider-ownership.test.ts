@@ -10,7 +10,8 @@ import {
 	createAgentSession, DefaultResourceLoader, ModelRegistry, ModelRuntime, SessionManager, SettingsManager,
 	type ExtensionFactory, type ExtensionUIContext,
 } from "@earendil-works/pi-coding-agent";
-import piFastMode, { CONFIG_BASENAME, STATUS_KEY, writeConfig, type ConfigFile } from "../extensions/index.ts";
+import piFastMode, { STATUS_KEY } from "../extensions/index.ts";
+import { CONFIG_BASENAME, writeConfig, type ConfigFile } from "../extensions/config.ts";
 
 const CODEX_BASE_URL = "https://chatgpt.com/backend-api";
 const model: Model<"openai-codex-responses"> = {

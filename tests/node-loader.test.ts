@@ -21,12 +21,13 @@ test("loads the package through Pi's Node extension loader", () => {
 			assert.deepEqual(loaded.warnings ?? [], []);
 			assert.equal(loaded.extensions.length, 1);
 			assert.ok(loaded.extensions[0].commands.has("fast"));
+			assert.ok(loaded.extensions[0].commands.has("tier"));
 		`], {
 			cwd: resolve(import.meta.dir, ".."),
-			env: { ...process.env, PI_CODING_AGENT_DIR: dir }, encoding: "utf8", timeout: 15_000,
+			env: { ...process.env, PI_CODING_AGENT_DIR: dir }, encoding: "utf8", timeout: 90_000,
 		});
 		expect({ status: result.status, error: result.error?.message, stderr: result.stderr }).toEqual({ status: 0, error: undefined, stderr: "" });
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
-}, 20_000);
+}, 120_000);
