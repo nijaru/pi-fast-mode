@@ -158,18 +158,16 @@ export default function piFastMode(pi: ExtensionAPI): void {
 		return { spec, resolution: resolveTier(spec, ctx.model, authClass, layers(), policy()), displaced: false, authClass };
 	}
 
-	async function updateStatus(ctx: ExtensionContext): Promise<void> {
-		refreshConfig(ctx);
+	async function updateStatus(ctx: ExtensionContext) {
 		syncOverlays(ctx);
-		const { resolution } = await selectedResolution(ctx);
-		ctx.ui.setStatus(STATUS_KEY, (() => {
-			const text = tierStatusText(resolution);
-			return text ? `· ${text}` : undefined;
-		})());
+		const selected = await selectedResolution(ctx);
+		const text = tierStatusText(selected.resolution);
+		ctx.ui.setStatus(STATUS_KEY, text ? `· ${text}` : undefined);
+		return selected;
 	}
 
-	async function notifyTier(ctx: ExtensionContext, reason: "toggle" | "status" | "startup"): Promise<void> {
-		const { spec, resolution, displaced, authClass } = await selectedResolution(ctx);
+	async function notifyTier(ctx: ExtensionContext, reason: "toggle" | "status" | "startup", precomputed?: Awaited<ReturnType<typeof selectedResolution>>): Promise<void> {
+		const { spec, resolution, displaced, authClass } = precomputed ?? await selectedResolution(ctx);
 		const model = ctx.model;
 		const notify = (message: string, level: "info" | "warning" = "info") => ctx.ui.notify(message, level);
 		if (!spec || !model) {
@@ -177,13 +175,6 @@ export default function piFastMode(pi: ExtensionAPI): void {
 			return;
 		}
 		if (resolution && "tier" in resolution) {
-			if (displaced) {
-				notify(
-					`Service tier is set, but inactive: another provider or stream owns ${model.provider}. This extension is not applying a tier or tier pricing. Disable the competing provider extension and reload.`,
-					"warning",
-				);
-				return;
-			}
 			if (reason !== "startup") {
 				notify(resolution.pricing.kind === "verified"
 					? "Fast mode on."
@@ -236,8 +227,8 @@ export default function piFastMode(pi: ExtensionAPI): void {
 			ctx.ui.notify(`Service tier unchanged: could not save session state (${error instanceof Error ? error.message : String(error)}).`, "error");
 			return;
 		}
-		await updateStatus(ctx);
-		await notifyTier(ctx, "toggle");
+		const selected = await updateStatus(ctx);
+		await notifyTier(ctx, "toggle", selected);
 	}
 
 	function currentSpec(ctx: ExtensionContext): ProviderSpec | undefined {
@@ -269,8 +260,8 @@ export default function piFastMode(pi: ExtensionAPI): void {
 			}
 			if (arg === "status") {
 				refreshConfig(ctx);
-				await updateStatus(ctx);
-				return notifyTier(ctx, "status");
+				const selected = await updateStatus(ctx);
+				return notifyTier(ctx, "status", selected);
 			}
 			if (arg === "") {
 				refreshConfig(ctx);
@@ -306,8 +297,8 @@ export default function piFastMode(pi: ExtensionAPI): void {
 			}
 			if (trimmed === "" || trimmed.toLowerCase() === "status") {
 				refreshConfig(ctx);
-				await updateStatus(ctx);
-				return notifyTier(ctx, "status");
+				const selected = await updateStatus(ctx);
+				return notifyTier(ctx, "status", selected);
 			}
 			const globalMatch = /^global\s+(\S+)$/i.exec(trimmed);
 			if (globalMatch) {
@@ -325,7 +316,7 @@ export default function piFastMode(pi: ExtensionAPI): void {
 				}
 				refreshConfig(ctx);
 				await updateStatus(ctx);
-				ctx.ui.notify(`Global ${spec.provider} service tier: ${value}.`, "info");
+				ctx.ui.notify(`Global ${spec.provider} service tier: ${value}.${processTiers() ? " (note: --service-tier overrides config in this process)" : ""}`, "info");
 				return;
 			}
 			const value = trimmed.toLowerCase();
@@ -340,8 +331,8 @@ export default function piFastMode(pi: ExtensionAPI): void {
 	pi.on("session_start", async (_event, ctx) => {
 		refreshConfig(ctx);
 		restoreSessionState(ctx);
-		await updateStatus(ctx);
-		await notifyTier(ctx, "startup");
+		const selected = await updateStatus(ctx);
+		await notifyTier(ctx, "startup", selected);
 	});
 
 	pi.on("session_tree", async (_event, ctx) => {
@@ -351,6 +342,7 @@ export default function piFastMode(pi: ExtensionAPI): void {
 	});
 
 	pi.on("model_select", async (_event, ctx) => {
+		refreshConfig(ctx);
 		await updateStatus(ctx);
 	});
 

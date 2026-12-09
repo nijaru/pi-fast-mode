@@ -89,16 +89,18 @@ export interface TierPolicy {
 	multipliers: Multipliers;
 }
 
+const DEFAULT_SUBSCRIPTION_MODELS: readonly SupportedModel[] = SPECS
+	.flatMap((spec) => spec.defaultModels)
+	.map(parseModelKey)
+	.filter((entry): entry is SupportedModel => entry !== undefined);
+
 export function buildTierPolicy(config: {
 	billingBasis?: BillingBasis;
 	allowlist?: readonly SupportedModel[];
 	blocklist?: readonly SupportedModel[];
 	multipliers?: Multipliers;
 }): TierPolicy {
-	const defaults = SPECS
-		.flatMap((spec) => spec.defaultModels)
-		.map(parseModelKey)
-		.filter((entry): entry is SupportedModel => entry !== undefined);
+	const defaults = DEFAULT_SUBSCRIPTION_MODELS;
 	return {
 		billingBasis: config.billingBasis ?? "included-quota",
 		defaults,
@@ -167,6 +169,7 @@ export function classifyNativeAuth(
 	options: { apiKey?: string; headers?: Record<string, unknown> } | undefined,
 ): AuthClass {
 	if (spec.provider === "openai-codex") {
+		if (options?.apiKey?.startsWith("sk-")) return "api-key";
 		return isStockCodexEndpoint(model.baseUrl) ? "subscription" : "unknown";
 	}
 	if (spec.provider !== "openai") return "unknown";
@@ -186,7 +189,7 @@ export type ProcessTiers =
 export interface TierLayers {
 	session: Partial<Record<ProviderId, TierSelection>>;
 	process?: ProcessTiers;
-	config: Partial<Record<ProviderId, TierName>>;
+	config: Partial<Record<ProviderId, TierSelection>>;
 }
 
 export type Pricing =
@@ -217,7 +220,7 @@ export function resolveSelection(
 			: { selection: "off", explicit: true };
 	}
 	const configured = layers.config[provider];
-	if (configured !== undefined) return { selection: configured, explicit: false };
+	if (configured !== undefined) return { selection: configured, explicit: configured === "off" };
 	return undefined;
 }
 
@@ -339,6 +342,38 @@ function setPayloadTier(spec: ProviderSpec, payload: Record<string, unknown>, ti
  * Apply a resolution to a built payload. Returns `undefined` when the
  * payload already says the right thing (or nothing should be written).
  */
+/** The tier currently written on a payload, per spec shape; undefined if absent. */
+function payloadTierValue(spec: ProviderSpec, payload: Record<string, unknown>): unknown {
+	if (spec.provider === "google") {
+		return isRecord(payload.config) ? payload.config.serviceTier : undefined;
+	}
+	if (spec.provider === "google-vertex") {
+		const config = isRecord(payload.config) ? payload.config : {};
+		const httpOptions = isRecord(config.httpOptions) ? config.httpOptions : {};
+		const headers = isRecord(httpOptions.headers) ? httpOptions.headers : {};
+		for (const [name, value] of Object.entries(headers)) {
+			if (name.toLowerCase() === VERTEX_TIER_HEADER.toLowerCase()) return value;
+		}
+		return undefined;
+	}
+	return payload.service_tier;
+}
+
+function payloadHasTier(spec: ProviderSpec, payload: Record<string, unknown>): boolean {
+	if (spec.provider === "google-vertex") {
+		if (payloadTierValue(spec, payload) !== undefined) return true;
+		const config = isRecord(payload.config) ? payload.config : {};
+		return config.serviceTier !== undefined;
+	}
+	return payloadTierValue(spec, payload) !== undefined;
+}
+
+/**
+ * Apply a resolution to a built payload. Returns `undefined` when the
+ * payload already says the right thing (or nothing should be written).
+ * Equality is tested by reading the tier slot, never by serializing the
+ * payload -- payloads carry the full conversation context.
+ */
 export function applyPayloadTier(
 	spec: ProviderSpec,
 	payload: unknown,
@@ -347,11 +382,15 @@ export function applyPayloadTier(
 	if (!isRecord(payload)) return undefined;
 	if (!resolution) return undefined;
 	if ("explicitOff" in resolution) {
-		const stripped = stripPayloadTier(spec, payload);
-		return JSON.stringify(stripped) === JSON.stringify(payload) ? undefined : stripped;
+		return payloadHasTier(spec, payload) ? stripPayloadTier(spec, payload) : undefined;
 	}
-	const next = setPayloadTier(spec, payload, resolution.tier);
-	return JSON.stringify(next) === JSON.stringify(payload) ? undefined : next;
+	const desired = spec.wireValue?.[resolution.tier] ?? resolution.tier;
+	if (payloadTierValue(spec, payload) === desired) {
+		if (spec.provider !== "google-vertex") return undefined;
+		const config = isRecord(payload.config) ? payload.config : {};
+		if (config.serviceTier === undefined) return undefined;
+	}
+	return setPayloadTier(spec, payload, resolution.tier);
 }
 
 // ---------------------------------------------------------------------------

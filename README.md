@@ -95,7 +95,7 @@ Config resolves project-over-global; the project file is read (and written by `/
 }
 ```
 
-- `tiers` maps provider → tier name. Invalid providers/tiers are dropped. Project entries override global per provider; omitted providers stay off (provider default).
+- `tiers` maps provider → tier name or `"off"`. Invalid providers/tiers are dropped. Project entries override global per provider — including `"off"`, which masks a global tier for that project; omitted providers inherit the global entry or stay off (provider default).
 - Choose `billingBasis` (`included-quota` default, or `credits`) to match the usage you want estimated. It changes the multiplier, never the tier. The extension does not convert catalog dollars into credit units or reconcile invoices.
 - `multipliers` maps `provider/model` → finite positive Fast multiplier and replaces the built-in rate for either basis (it does not stack, and does not by itself enable a model — non-default models also need `allowlist`). The project map replaces the global map.
 - `/tier global …` preserves unknown keys verbatim and refuses to overwrite malformed JSON.

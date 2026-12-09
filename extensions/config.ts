@@ -6,7 +6,7 @@
  */
 
 import { CONFIG_DIR_NAME, getAgentDir } from "@earendil-works/pi-coding-agent";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
 	isRecord,
@@ -21,7 +21,6 @@ import {
 	isTierName,
 	type BillingBasis,
 	type ProviderId,
-	type TierName,
 	type TierSelection,
 } from "./specs.ts";
 
@@ -31,7 +30,7 @@ export const LEGACY_SERVICE_TIER_BASENAME = "service-tier.json";
 
 export interface ConfigFile {
 	/** Global default tier per provider; omitted providers stay off. */
-	tiers?: Partial<Record<ProviderId, TierName>>;
+	tiers?: Partial<Record<ProviderId, TierSelection>>;
 	billingBasis?: BillingBasis;
 	allowlist?: string[];
 	blocklist?: string[];
@@ -45,7 +44,7 @@ export interface ConfigFile {
 
 export interface ResolvedConfig {
 	configPath: string;
-	tiers: Partial<Record<ProviderId, TierName>>;
+	tiers: Partial<Record<ProviderId, TierSelection>>;
 	billingBasis: BillingBasis;
 	allowlist: SupportedModel[];
 	blocklist: SupportedModel[];
@@ -62,12 +61,12 @@ export function configPaths(cwd: string, agentDir = getAgentDir()): { project: s
 	};
 }
 
-function parseTiers(value: unknown): Partial<Record<ProviderId, TierName>> | undefined {
+function parseTiers(value: unknown): Partial<Record<ProviderId, TierSelection>> | undefined {
 	if (!isRecord(value)) return undefined;
-	const tiers: Partial<Record<ProviderId, TierName>> = {};
+	const tiers: Partial<Record<ProviderId, TierSelection>> = {};
 	for (const [provider, tier] of Object.entries(value)) {
 		const spec = SPECS.find((entry) => entry.provider === provider);
-		if (spec && isTierName(tier) && spec.tiers.includes(tier)) tiers[spec.provider] = tier;
+		if (spec && (tier === "off" || (isTierName(tier) && spec.tiers.includes(tier)))) tiers[spec.provider] = tier;
 	}
 	return tiers;
 }
@@ -103,13 +102,21 @@ export function readConfig(path: string): ConfigFile | undefined {
 
 export function writeConfig(path: string, config: ConfigFile): void {
 	mkdirSync(dirname(path), { recursive: true });
-	writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`, "utf8");
+	// Atomic replace: a crash mid-write must not corrupt the config.
+	const tmp = `${path}.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`;
+	try {
+		writeFileSync(tmp, `${JSON.stringify(config, null, 2)}\n`, "utf8");
+		renameSync(tmp, path);
+	} catch (error) {
+		rmSync(tmp, { force: true });
+		throw error;
+	}
 }
 
 let legacyMigrationWarned = false;
 
 /** Fill unset tiers from a legacy pi-service-tier `service-tier.json`, if present. */
-function migrateLegacyServiceTierFile(agentDir: string, tiers: Partial<Record<ProviderId, TierName>>): void {
+function migrateLegacyServiceTierFile(agentDir: string, tiers: Partial<Record<ProviderId, TierSelection>>): void {
 	const path = join(agentDir, LEGACY_SERVICE_TIER_BASENAME);
 	if (!existsSync(path)) return;
 	const legacy = parseTiers(readConfig(path)?.tiers ?? readLegacyFlatTiers(path));
@@ -141,7 +148,7 @@ export function resolveConfig(cwd: string, agentDir = getAgentDir(), trusted = t
 	// An untrusted project must not steer tier eligibility or receive writes.
 	const projectConfig = trusted ? readConfig(paths.project) ?? {} : {};
 	const merged: ConfigFile = { ...globalConfig, ...projectConfig };
-	const tiers: Partial<Record<ProviderId, TierName>> = { ...globalConfig.tiers, ...projectConfig.tiers };
+	const tiers: Partial<Record<ProviderId, TierSelection>> = { ...globalConfig.tiers, ...projectConfig.tiers };
 
 	// Legacy 0.0.x: `active: true` with the priority tier meant "fast on by
 	// default for new sessions" on both OpenAI providers.
@@ -174,7 +181,7 @@ export function configForTierWrite(path: string, provider: ProviderId, selection
 	const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
 	if (!isRecord(parsed)) throw new Error("Configuration must be a JSON object.");
 	const existing = parseTiers(parsed.tiers) ?? {};
-	const tiers: Partial<Record<ProviderId, TierName>> = { ...existing };
+	const tiers: Partial<Record<ProviderId, TierSelection>> = { ...existing };
 	if (selection === "off") delete tiers[provider];
 	else tiers[provider] = selection;
 	return { ...parsed, tiers } as ConfigFile;

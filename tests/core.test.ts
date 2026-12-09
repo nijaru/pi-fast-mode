@@ -165,6 +165,7 @@ describe("classifyNativeAuth", () => {
 		expect(classifyNativeAuth(codexSpec, { baseUrl: "https://chatgpt.com/backend-api" }, {})).toBe("subscription");
 		expect(classifyNativeAuth(codexSpec, { baseUrl: "https://chatgpt.com/backend-api/codex/responses" }, {})).toBe("subscription");
 		expect(classifyNativeAuth(codexSpec, { baseUrl: "https://proxy.invalid/backend-api" }, {})).toBe("unknown");
+		expect(classifyNativeAuth(codexSpec, { baseUrl: "https://chatgpt.com/backend-api" }, { apiKey: "sk-test" })).toBe("api-key");
 	});
 
 	test("openai distinguishes subscription token, api key, proxy, header conflicts", () => {
@@ -213,6 +214,18 @@ describe("applyPayloadTier", () => {
 		expect(applyPayloadTier(spec, { model: "x" }, undefined)).toBeUndefined();
 		expect(applyPayloadTier(spec, { model: "x" }, { explicitOff: true })).toBeUndefined();
 		expect(applyPayloadTier(spec, "nope", { explicitOff: true })).toBeUndefined();
+	});
+
+	test("already-correct payloads short-circuit to undefined without a rewrite", () => {
+		const anthropic = specForProvider("anthropic")!;
+		expect(applyPayloadTier(anthropic, { service_tier: "auto" }, { tier: "priority", pricing: { kind: "none" } })).toBeUndefined();
+		const googleSpec = specForProvider("google")!;
+		expect(applyPayloadTier(googleSpec, { config: { serviceTier: "flex" } }, { tier: "flex", pricing: { kind: "none" } })).toBeUndefined();
+		const vertex = specForProvider("google-vertex")!;
+		const payload = { config: { httpOptions: { headers: { "X-Vertex-AI-LLM-Shared-Request-Type": "flex" } } } };
+		expect(applyPayloadTier(vertex, payload, { tier: "flex", pricing: { kind: "none" } })).toBeUndefined();
+		// A body tier alongside the header still gets rewritten.
+		expect(applyPayloadTier(vertex, { config: { ...payload.config, serviceTier: "flex" } }, { tier: "flex", pricing: { kind: "none" } })).toBeDefined();
 	});
 });
 
@@ -283,6 +296,10 @@ describe("config resolution and migration", () => {
 		writeConfig(join(dir, ".pi", "extensions", "pi-fast-mode.json"), { tiers: { google: "flex" } });
 		expect(resolveConfig(dir, agentDir, false).tiers).toEqual({});
 		expect(resolveConfig(dir, agentDir, true).tiers).toEqual({ google: "flex" });
+
+		writeConfig(join(dir, ".pi", "extensions", "pi-fast-mode.json"), { tiers: { google: "off" } });
+		writeConfig(join(agentDir, "extensions", "pi-fast-mode.json"), { tiers: { google: "flex" } });
+		expect(resolveConfig(dir, agentDir, true).tiers).toEqual({ google: "off" });
 	});
 
 	test("legacy active:true migrates to OpenAI priority tiers", () => {
