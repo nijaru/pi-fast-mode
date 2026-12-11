@@ -64,11 +64,11 @@ Default models (both `openai` and `openai-codex`):
 
 | Models | Included quota | Credits / Enterprise PAYG |
 | --- | ---: | ---: |
-| `gpt-6.2-astra`, `gpt-6.2-sol` | 2× | 2× |
+| `gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-6.2-sol` | 2× | 2× |
 | `gpt-6.1-sol`, `gpt-6.1-terra` | 2.5× | 2× |
 | `gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna` | 2.5× | 2× |
 
-Rates checked November 19, 2026 against the [Codex Fast rate card](https://learn.chatgpt.com/docs/pricing#speed-multipliers). Availability depends on your account, client, rollout, and workspace permissions. The extension neither detects your plan nor switches billing basis when quota runs out. It supports [Fast, not Ultrafast](https://learn.chatgpt.com/docs/agent-configuration/speed).
+Rates checked December 11, 2026 against the [Codex Fast rate card](https://learn.chatgpt.com/docs/pricing#speed-multipliers). ChatGPT Business uses the Standard rate for Fast through December 31, 2026. Availability depends on your account, client, rollout, and workspace permissions. The extension neither detects your plan nor switches billing basis when quota runs out. It supports [Fast, not Ultrafast](https://learn.chatgpt.com/docs/agent-configuration/speed).
 
 Historical models (`gpt-5.6-sol/terra/luna`, `gpt-5.5`, `gpt-5.4`) keep their bundled rates but require explicit allowlisting, since the current rate card no longer lists them (GPT-5.5 and GPT-5.4 are retired from Codex with ChatGPT sign-in). GPT-5.4 on the credits basis has no verified rate and requires a `multipliers` override.
 

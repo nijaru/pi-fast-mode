@@ -292,13 +292,15 @@ describe("ModelRuntime provider ownership", () => {
 	});
 
 	test.each([
-		["openai", "openai-responses", "https://api.openai.com/v1"],
-		["openai-codex", "openai-codex-responses", CODEX_BASE_URL],
-	] as const)("GPT-6.2 uses the 2× included-quota rate on %s", async (provider, api, baseUrl) => {
-		const selectedModel = { ...model, id: "gpt-6.2-sol", provider, api, baseUrl };
+		["openai", "openai-responses", "https://api.openai.com/v1", "gpt-6.2-sol"],
+		["openai-codex", "openai-codex-responses", CODEX_BASE_URL, "gpt-6.2-sol"],
+		["openai", "openai-responses", "https://api.openai.com/v1", "gpt-6.3-astra"],
+		["openai-codex", "openai-codex-responses", CODEX_BASE_URL, "gpt-6.3-astra"],
+	] as const)("2× included-quota rate on %s (%s, %s, %s)", async (provider, api, baseUrl, id) => {
+		const selectedModel = { ...model, id, provider, api, baseUrl };
 		const f = await fixture([piFastMode], true, undefined, selectedModel);
 		const { body, result } = await stockRequest(f.runtime, false, selectedModel);
-		expect(body?.model).toBe("gpt-6.2-sol");
+		expect(body?.model).toBe(id);
 		expect(body?.service_tier).toBe("priority");
 		expect(result.usage.cost.total).toBeCloseTo(1.6);
 		expect(f.errors).toEqual([]);

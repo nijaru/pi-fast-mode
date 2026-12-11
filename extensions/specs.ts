@@ -65,6 +65,7 @@ const sub = (ids: readonly string[], provider: string) =>
 	ids.map(id => `${provider}/${id}`);
 
 const CODEX_DEFAULT_IDS = [
+	"gpt-6.3-astra",
 	"gpt-6.2-astra",
 	"gpt-6.2-sol",
 	"gpt-6.1-sol",
@@ -156,6 +157,7 @@ export const BILLING_BASES = ["included-quota", "credits"] as const;
 export type BillingBasis = (typeof BILLING_BASES)[number];
 
 const CODEX_FAST_MULTIPLIER: Readonly<Record<string, Readonly<Partial<Record<BillingBasis, number>>>>> = {
+	"openai-codex/gpt-6.3-astra": { "included-quota": 2, credits: 2 },
 	"openai-codex/gpt-6.2-astra": { "included-quota": 2, credits: 2 },
 	"openai-codex/gpt-6.2-sol": { "included-quota": 2, credits: 2 },
 	"openai-codex/gpt-6-astra": { "included-quota": 2.5, credits: 2 },
