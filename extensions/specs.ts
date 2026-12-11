@@ -64,16 +64,22 @@ export interface ProviderSpec {
 const sub = (ids: readonly string[], provider: string) =>
 	ids.map(id => `${provider}/${id}`);
 
-const CODEX_DEFAULT_IDS = [
-	"gpt-6.3-astra",
-	"gpt-6.2-astra",
-	"gpt-6.2-sol",
-	"gpt-6.1-sol",
-	"gpt-6.1-terra",
-	"gpt-6-astra",
-	"gpt-6-sol",
-	"gpt-6-luna",
-] as const;
+/** ChatGPT subscription Fast billing bases. */
+export const BILLING_BASES = ["included-quota", "credits"] as const;
+export type BillingBasis = (typeof BILLING_BASES)[number];
+
+// A default model must have a verified rate for both billing bases.
+const CURRENT_FAST_RATES = {
+	"gpt-6.3-astra": { "included-quota": 2, credits: 2 },
+	"gpt-6.2-astra": { "included-quota": 2, credits: 2 },
+	"gpt-6.2-sol": { "included-quota": 2, credits: 2 },
+	"gpt-6.1-sol": { "included-quota": 2.5, credits: 2 },
+	"gpt-6.1-terra": { "included-quota": 2.5, credits: 2 },
+	"gpt-6-astra": { "included-quota": 2.5, credits: 2 },
+	"gpt-6-sol": { "included-quota": 2.5, credits: 2 },
+	"gpt-6-luna": { "included-quota": 2.5, credits: 2 },
+} satisfies Record<string, Record<BillingBasis, number>>;
+const CODEX_DEFAULT_IDS = Object.keys(CURRENT_FAST_RATES);
 
 export const SPECS: readonly ProviderSpec[] = [
 	{
@@ -152,25 +158,14 @@ export function isValidTierFor(spec: ProviderSpec, value: unknown): value is Tie
 	return isTierName(value) && spec.tiers.includes(value);
 }
 
-/** ChatGPT subscription Fast rates by billing basis, keyed `provider/model`. */
-export const BILLING_BASES = ["included-quota", "credits"] as const;
-export type BillingBasis = (typeof BILLING_BASES)[number];
-
-const CODEX_FAST_MULTIPLIER: Readonly<Record<string, Readonly<Partial<Record<BillingBasis, number>>>>> = {
-	"openai-codex/gpt-6.3-astra": { "included-quota": 2, credits: 2 },
-	"openai-codex/gpt-6.2-astra": { "included-quota": 2, credits: 2 },
-	"openai-codex/gpt-6.2-sol": { "included-quota": 2, credits: 2 },
-	"openai-codex/gpt-6-astra": { "included-quota": 2.5, credits: 2 },
-	"openai-codex/gpt-6.1-sol": { "included-quota": 2.5, credits: 2 },
-	"openai-codex/gpt-6.1-terra": { "included-quota": 2.5, credits: 2 },
-	"openai-codex/gpt-6-sol": { "included-quota": 2.5, credits: 2 },
-	"openai-codex/gpt-6-luna": { "included-quota": 2.5, credits: 2 },
-	// The current Fast rate card no longer lists GPT-5.6.
-	"openai-codex/gpt-5.6-sol": { "included-quota": 2.5, credits: 2 },
-	"openai-codex/gpt-5.6-terra": { "included-quota": 2.5, credits: 2 },
-	"openai-codex/gpt-5.6-luna": { "included-quota": 2.5, credits: 2 },
-	"openai-codex/gpt-5.5": { "included-quota": 2.5, credits: 2 },
-	"openai-codex/gpt-5.4": { "included-quota": 2 },
+// Historical rates remain available only through explicit allowlisting.
+const SUBSCRIPTION_RATES = {
+	...CURRENT_FAST_RATES,
+	"gpt-5.6-sol": { "included-quota": 2.5, credits: 2 },
+	"gpt-5.6-terra": { "included-quota": 2.5, credits: 2 },
+	"gpt-5.6-luna": { "included-quota": 2.5, credits: 2 },
+	"gpt-5.5": { "included-quota": 2.5, credits: 2 },
+	"gpt-5.4": { "included-quota": 2 },
 };
 
 /**
@@ -179,9 +174,7 @@ const CODEX_FAST_MULTIPLIER: Readonly<Record<string, Readonly<Partial<Record<Bil
  * never priced from this table.
  * https://learn.chatgpt.com/docs/pricing#speed-multipliers
  */
-export const OFFICIAL_FAST_MULTIPLIER: Readonly<Record<string, Readonly<Partial<Record<BillingBasis, number>>>>> = {
-	...CODEX_FAST_MULTIPLIER,
-	...Object.fromEntries(
-		Object.entries(CODEX_FAST_MULTIPLIER).map(([key, rate]) => [key.replace("openai-codex/", "openai/"), rate]),
-	),
-};
+export const OFFICIAL_FAST_MULTIPLIER: Readonly<Record<string, Readonly<Partial<Record<BillingBasis, number>>>>> =
+	Object.fromEntries(["openai-codex", "openai"].flatMap(provider =>
+		Object.entries(SUBSCRIPTION_RATES).map(([id, rate]) => [`${provider}/${id}`, rate]),
+	));

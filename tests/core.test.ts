@@ -66,7 +66,11 @@ describe("subscription eligibility and rates", () => {
 	test("defaults are the rate-card models on both OpenAI providers", () => {
 		expect(isSubscriptionModelAllowed(codex("gpt-6-luna"), policy)).toBe(true);
 		expect(isSubscriptionModelAllowed(openai("gpt-6.2-sol"), policy)).toBe(true);
-		expect(isSubscriptionModelAllowed(codex("gpt-5.4"), policy)).toBe(false);
+		for (const login of [openai, codex]) {
+			expect(isSubscriptionModelAllowed(login("gpt-5.6-sol"), policy)).toBe(false);
+			expect(isSubscriptionModelAllowed(login("gpt-5.4"), policy)).toBe(false);
+			expect(subscriptionMultiplierFor(login("gpt-5.4"), buildTierPolicy({ billingBasis: "credits" }))).toBeUndefined();
+		}
 		expect(isSubscriptionModelAllowed({ provider: "anthropic", id: "gpt-6-luna", api: "anthropic-messages" }, policy)).toBe(false);
 	});
 
