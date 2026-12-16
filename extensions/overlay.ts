@@ -129,16 +129,6 @@ function withUsage(msg: unknown): CostableUsage | undefined {
 	return usage;
 }
 
-function scaleEventUsage(event: AssistantMessageEvent, model: Model<Api>, multiplier: number): void {
-	if (event.type === "done") {
-		const usage = withUsage(event.message);
-		if (usage) applyTierPricing(model, usage, multiplier);
-	} else if (event.type === "error") {
-		const usage = withUsage(event.error);
-		if (usage) applyTierPricing(model, usage, multiplier);
-	}
-}
-
 function terminalMessage(event: AssistantMessageEvent): AssistantMessage | undefined {
 	if (event.type === "done") return event.message;
 	if (event.type === "error") return event.error;
@@ -164,7 +154,7 @@ function createStreamErrorMessage(model: Model<Api>, error: unknown): AssistantM
 
 /**
  * Wrap a native stream to reprice its terminal events. `multiplier` may be a
- * thunk resolved per event (the server-reported tier can veto the estimate);
+ * thunk resolved at completion (the server-reported tier can veto the estimate);
  * `undefined` leaves stock pricing intact. Even 1× must replace the raw
  * stream's own priority multiplier.
  */
@@ -178,10 +168,14 @@ export function withTierPricing(
 		try {
 			let final: AssistantMessage | undefined;
 			for await (const event of stream) {
-				const rate = typeof multiplier === "function" ? multiplier() : multiplier;
-				if (rate !== undefined) scaleEventUsage(event, model, rate);
+				const message = terminalMessage(event);
+				if (message) {
+					final = message;
+					const rate = typeof multiplier === "function" ? multiplier() : multiplier;
+					const usage = withUsage(message);
+					if (rate !== undefined && usage) applyTierPricing(model, usage, rate);
+				}
 				out.push(event);
-				final = terminalMessage(event) ?? final;
 			}
 			if (final) {
 				out.end(final);
