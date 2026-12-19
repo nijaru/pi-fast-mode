@@ -1,8 +1,8 @@
 # pi-fast-mode
 
-Provider service tiers for Pi, with verified ChatGPT subscription Fast pricing. This extension is the single owner of every `service_tier` this installation writes — for OpenAI subscription models it also corrects displayed cost using the model's verified Fast multiplier.
+Use `/fast` to toggle ChatGPT Fast mode for the current Pi session. Use `/tier` to select a service tier for OpenAI subscription models, Anthropic, Google, or Vertex AI, or to set a default for future sessions.
 
-Fast mode trades higher usage for speed. Displayed dollar amounts are model-rate estimates, not cash invoices or a measurement of remaining quota.
+ChatGPT Fast mode uses more of your subscription quota in exchange for faster responses. Pi’s dollar estimates reflect the Fast multiplier on supported models. They don’t show your bill or remaining quota.
 
 ## Installation
 
@@ -10,7 +10,7 @@ Fast mode trades higher usage for speed. Displayed dollar amounts are model-rate
 pi install npm:@nijaru/pi-fast-mode
 ```
 
-Restart pi. Requires Pi / `@earendil-works/pi-ai` >= 0.84.2 (when `openai-codex-responses` began forwarding `serviceTier`). The `openai` ChatGPT subscription login requires Pi 1.4.0+; the legacy `openai-codex` login is also supported.
+Restart Pi. Requires Pi / `@earendil-works/pi-ai` >= 0.84.2 (when `openai-codex-responses` began forwarding `serviceTier`). The `openai` ChatGPT subscription login requires Pi 1.4.0+; the legacy `openai-codex` login is also supported.
 
 > **Upgrading from 0.0.x:** `/fast` is now session-scoped and never writes config. Global defaults live in the `tiers` map (set them with `/tier global …` or by editing `pi-fast-mode.json`). A legacy `active: true` config migrates to `openai`/`openai-codex` priority tiers on read, legacy `service-tier.json` (pi-service-tier) tiers migrate too, and legacy `fast-mode-state` session entries still restore. `npm:pi-service-tier` is no longer needed and should be uninstalled — running both would register `/fast` twice.
 
@@ -33,7 +33,7 @@ pi --service-tier=off
 pi --service-tier=google:flex,openai-codex:priority
 ```
 
-Listed-but-ineligible tiers are omitted providers (they stay off). Session choices still win over the flag. An invalid flag value warns once and turns every tier off for that process.
+Providers stay off if you omit them or select a tier they don’t support. Session choices still win over the flag. An invalid flag value warns once and turns every tier off for that process.
 
 ## Providers
 
