@@ -326,6 +326,23 @@ describe("config resolution and migration", () => {
 		expect(tiers["openai-codex"]).toBeUndefined();
 	});
 
+	test("/tier global off masks inherited and legacy defaults after reload", () => {
+		const dir = tempDir();
+		const agentDir = join(dir, "agent");
+		const global = join(agentDir, "extensions", "pi-fast-mode.json");
+		const project = join(dir, ".pi", "extensions", "pi-fast-mode.json");
+		const config = configForTierWrite(global, "google", "off");
+		writeConfig(global, { active: true, tiers: { ...config.tiers, anthropic: "priority" } });
+		writeFileSync(join(agentDir, "service-tier.json"), JSON.stringify({ google: "flex" }));
+		writeConfig(project, {});
+		for (const provider of ["openai", "anthropic"] as const) {
+			writeConfig(project, configForTierWrite(project, provider, "off"));
+		}
+		expect(resolveConfig(dir, agentDir).tiers).toEqual({
+			google: "off", anthropic: "off", openai: "off", "openai-codex": "priority",
+		});
+	});
+
 	test("malformed JSON falls back to defaults", () => {
 		const dir = tempDir();
 		const agentDir = join(dir, "agent");
@@ -358,7 +375,7 @@ describe("config resolution and migration", () => {
 		const next = configForTierWrite(path, "anthropic", "priority");
 		expect(next).toMatchObject({ futureKey: { nested: 1 }, tiers: { google: "flex", anthropic: "priority" } });
 		const off = configForTierWrite(path, "google", "off");
-		expect(off.tiers).toEqual({});
+		expect(off.tiers).toEqual({ google: "off" });
 		writeFileSync(path, "[1,2]");
 		expect(() => configForTierWrite(path, "google", "flex")).toThrow();
 		expect(existsSync(path)).toBe(true);

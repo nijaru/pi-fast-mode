@@ -282,7 +282,8 @@ describe("/tier global", () => {
 			expect((written as { futureKey?: unknown }).futureKey).toEqual({ nested: 1 });
 			expect(f.entries).toEqual([]);
 			await f.commands.tier!.handler("global off", f.ctx);
-			expect(readConfig(path)?.tiers).toEqual({});
+			expect(readConfig(path)?.tiers).toEqual({ google: "off" });
+			expect(f.entries).toEqual([]);
 		} finally { rmSync(dir, { recursive: true, force: true }); }
 	});
 

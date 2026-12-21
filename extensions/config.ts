@@ -175,14 +175,8 @@ export function resolveConfig(cwd: string, agentDir = getAgentDir(), trusted = t
  * Refuses to overwrite malformed or unreadable configuration.
  */
 export function configForTierWrite(path: string, provider: ProviderId, selection: TierSelection): ConfigFile {
-	if (!existsSync(path)) {
-		return selection === "off" ? { tiers: {} } : { tiers: { [provider]: selection } };
-	}
-	const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
+	const parsed: unknown = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
 	if (!isRecord(parsed)) throw new Error("Configuration must be a JSON object.");
-	const existing = parseTiers(parsed.tiers) ?? {};
-	const tiers: Partial<Record<ProviderId, TierSelection>> = { ...existing };
-	if (selection === "off") delete tiers[provider];
-	else tiers[provider] = selection;
-	return { ...parsed, tiers } as ConfigFile;
+	// An absent provider inherits global or legacy defaults, even after a reload.
+	return { ...parsed, tiers: { ...parseTiers(parsed.tiers), [provider]: selection } };
 }
