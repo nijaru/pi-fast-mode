@@ -267,14 +267,6 @@ export function resolveTier(
 	};
 }
 
-/** `/fast` toggle target: the spec's fast tier, or `off` when already there. */
-export function toggledSelection(
-	current: TierResolution | undefined,
-	spec: ProviderSpec,
-): TierSelection {
-	return current && "tier" in current && current.tier === spec.fastTier ? "off" : spec.fastTier;
-}
-
 // ---------------------------------------------------------------------------
 // Payload application (payload specs, and the native explicit-off guard)
 

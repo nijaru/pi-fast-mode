@@ -98,8 +98,9 @@ export default function piFastMode(pi: ExtensionAPI): void {
 				if (disposedId === undefined || disposedId === sessionId) cleanup();
 			});
 		}
-		snapshot ??= { id, layers: layers(), policy: policy() };
-		Object.assign(snapshot, { layers: layers(), policy: policy() });
+		const current = { id, layers: layers(), policy: policy() };
+		if (snapshot) Object.assign(snapshot, current);
+		else snapshot = current;
 		// Keep each native overlay installed (as a no-op while untiered) so a
 		// cooperative compaction observer can delegate through it.
 		for (const spec of NATIVE_SPECS) {
